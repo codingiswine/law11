@@ -919,7 +919,7 @@ def conclusion_admits_miss(head: str) -> bool:
 async def _answer_from_web(query: str, context: str, is_direct_article_query: bool,
                            notice: str = WEB_SCOPE_NOTICE):
     """조문 검색 실패 시 웹 검색으로 보완. 운영 두 경로가 쓰던 동일 블록을 합친 것."""
-    web_result = await summarize_web(query, context=context)
+    web_result = await summarize_web(query, context=context, summarize=False)   # 요약 말고 검색 결과 그대로 (#108)
     # ⚠️ 검색 결과가 하나도 없으면 GPT 생성 자체를 중단한다. 장애 주입 실측:
     # 웹 소스(Tavily+Naver) 전멸 상태에서 "검색 결과 없음" 문구를 GPT에 넘기면
     # "소화기는 100㎡당 1개" 같은 수치 기준을 근거 0에서 지어내 법적 근거
@@ -942,7 +942,7 @@ async def _answer_from_web(query: str, context: str, is_direct_article_query: bo
    설명문으로 쓰고, 각 법적 근거 끝에 "(웹 검색 기준, 원문 확인 필요)"를 붙여.
 
 [검색 결과]
-{fence_untrusted(web_result.get("summaries", ""), "웹 검색 요약")}
+{fence_untrusted(web_result.get("summaries", ""), "웹 검색 결과")}
 
 출력 형식:
 🔹 **결론** (한 문장 요약)

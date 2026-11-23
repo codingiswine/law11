@@ -17,9 +17,10 @@ web fallback → GPT 요약 우선순위 체인과 anti-hallucination 원칙을
 import re
 from typing import Optional
 from sqlalchemy import text
-from qdrant_client.http.models import FieldCondition, MatchValue, Filter
+from qdrant_client.http.models import FieldCondition, MatchAny, MatchValue, Filter
 from core.stream import ToolChunk
 from app.tools.websearch_tool import summarize_web
+from app.tools._web_utils import UNTRUSTED_RULE, fence_untrusted
 from app.services.embedding_cache import get_embedding_async
 from app.tools.law_rag_tool import (
     detect_law_name, get_priority_law, expand_legal_terms,
@@ -83,7 +84,8 @@ WEB_SYSTEM_PROMPT = """너는 대한민국 판례 전문가 AI 어시스턴트�
 
 [금지 사항]
 - 근거 없이 사건번호나 판결 내용을 임의로 생성하는 것 금지
-- "일반적으로", "보통은" 등으로 포장해 확인되지 않은 내용을 추가하는 것 금지"""
+- "일반적으로", "보통은" 등으로 포장해 확인되지 않은 내용을 추가하는 것 금지
+""" + UNTRUSTED_RULE
 
 
 # ─────────────────────────────
@@ -211,10 +213,13 @@ async def run(plan):
     if not text_val:
         yield ToolChunk(type="status", payload="🧠 [Qdrant] 판례 의미 검색 중...")
         try:
-            priority_law = detect_law_name(query) or get_priority_law(query)
+            # get_priority_law는 #95부터 법령 **목록**을 돌려준다. 여기서 MatchValue에 그대로 넣어 필터 생성이
+            # 예외를 냈고, "추락 사고 판례"처럼 조건 키워드만 있는 질문이 전부 웹으로 샜다 (#108).
+            named = detect_law_name(query)
+            priority_law = [named] if named else get_priority_law(query)
             embedding = await get_embedding_async(expand_legal_terms(query))
             q_filter = (
-                Filter(must=[FieldCondition(key="source_law_norm", match=MatchValue(value=priority_law))])
+                Filter(must=[FieldCondition(key="source_law_norm", match=MatchAny(any=priority_law))])
                 if priority_law else None
             )
             results = await qdrant.search(COLLECTION, embedding, query_filter=q_filter, limit=10, with_payload=True)
@@ -274,7 +279,8 @@ async def run(plan):
             yield ToolChunk(type="text", payload=OUT_OF_SCOPE_MESSAGE)
             yield ToolChunk(type="status", payload="⛔ 범위 밖 질문 — 웹 검색 생략")
             return
-        web_result = await summarize_web(f"{query} 판례", context=context)
+        # 요약 말고 검색 결과 그대로 — 요약 프롬프트("법조문 언급 없이")가 사건번호·조문을 지운다 (#108)
+        web_result = await summarize_web(f"{query} 판례", context=context, summarize=False)
         # ⚠️ 검색 결과가 하나도 없으면 GPT 생성 자체를 중단한다. law_rag_tool.py와
         # 동일한 anti-hallucination 게이트 (README #31 교훈) — 완화하지 않음.
         if not web_result.get("raw_results"):
@@ -292,7 +298,7 @@ async def run(plan):
 아래 검색 결과를 참고해 관련 판례의 사건번호와 법원명을 인용하여 답변해.
 
 [검색 결과]
-{web_summary}
+{fence_untrusted(web_summary, "웹 검색 결과")}
 
 출력 형식:
 🔹 **결론** (판례가 어떤 판단을 내렸는지 한 문장 요약)

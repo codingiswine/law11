@@ -120,7 +120,7 @@ async def get_web_results(query: str) -> List[Dict]:
 # --------------------------
 # 🧠 GPT 요약 (비동기)
 # --------------------------
-async def summarize_web(query: str, max_results: int = 8, context: str = "") -> Dict:
+async def summarize_web(query: str, max_results: int = 8, context: str = "", summarize: bool = True) -> Dict:
     """검색 결과를 GPT로 요약 (비동기, 법령 제외)
 
     ⚠️ 검색(get_web_results) 자체는 대화 이력 없이 현재 질문만으로 하되,
@@ -142,6 +142,11 @@ async def summarize_web(query: str, max_results: int = 8, context: str = "") -> 
     search_context = "\n\n".join(
         [f"[{i+1}] {r['title']}\n{r['snippet']}\n{r['link']}" for i, r in enumerate(results)]
     )
+    # 법령·판례 웹 폴백은 요약을 거치지 않고 검색 결과를 그대로 받는다 (#108). 아래 요약 프롬프트는
+    # "법조문 언급 없이"라서 조문번호·별표·고시명이 지워지는데, 폴백은 그 요약만 보고 조문번호를 적어야 했다
+    # (실측: 원문에 NFSC·별표·제N조가 있는 검색 결과의 요약에 법령 표기 0개). 울타리는 호출부가 친다.
+    if not summarize:
+        return {"summaries": search_context, "raw_results": results}
     # 검색 결과는 제3자가 쓴 텍스트다 — 울타리로 가둬서 넣는다 (#64)
     user_content = f"질문: {query}\n\n{fence_untrusted(search_context, '웹 검색 결과')}"
     if context:
