@@ -140,12 +140,12 @@ python -m eval.eval_multiturn
 
 - `eval/golden_dataset.json` — 30개 골든 케이스. 필드: `id`, `question_type`, `law_name`, `law_name_norm`, `article_number`, `article_number_norm`, `question`, `ground_truth`. 케이스 추가/삭제는 `eval/seed_golden_dataset.py`로 재생성하고, `ground_truth` 핵심 요약은 수동 편집한다.
 - `eval/logs/qa_YYYYMMDD.jsonl` — `qa_logger.log_request()`가 기록하는 운영 로그. `perf_report.py`의 입력 소스. 삭제 금지.
-- `eval/results/baseline_*.json` — `harness.py`의 출력. `--compare` 모드의 기준점. 커밋하지 않는다. 예외: README 핵심 수치의 근거로 인용한 실행 결과는 `.gitignore`에 파일명 단위로 예외 등록해 추적한다 (현재 `baseline_20260919_0650_full.json`).
+- `eval/results/baseline_*.json` — `harness.py`의 출력. `--compare` 모드의 기준점. 커밋하지 않는다. 예외: README 핵심 수치의 근거로 인용한 실행 결과는 `.gitignore`에 파일명 단위로 예외 등록해 추적한다 (목록은 `.gitignore` 참조).
 
 ### 스케줄러 / 비동기 규칙
 
 - `law_scheduler.py`의 `start_scheduler()` / `stop_scheduler()`는 `app/main.py` lifespan에서만 호출한다.
-- APScheduler job id는 `"weekly_law_update"` 고정. 중복 등록 방지를 위해 `replace_existing=True`를 반드시 유지한다.
+- APScheduler job id는 `"weekly_law_update"` · `"weekly_case_law_update"` · `"daily_chat_backup"` 고정. 중복 등록 방지를 위해 `replace_existing=True`를 반드시 유지한다.
 - `AsyncQdrantClient`는 `await qdrant.search(collection, vector, ...)` 시그니처를 사용한다 (`query_vector=` 키워드 없이 위치 인자). 변경하지 않는다.
 
 ### 로컬 실행 환경

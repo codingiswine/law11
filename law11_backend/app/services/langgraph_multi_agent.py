@@ -66,7 +66,7 @@ async def law_agent_node(state: AgentState) -> AgentState:
 
 
 def _make_tool_node(tool_module, tool_name: str, label: str):
-    """news/blog/db/web/general 5개 노드의 공통 패턴을 클로저로 캡처해 반환한다.
+    """case/news/blog/db/web/general 6개 노드의 공통 패턴을 클로저로 캡처해 반환한다.
     패턴: ToolPlan 생성 → tool.run() 스트리밍 → type=="text" 청크만 수집 → join.
     """
     async def _node(state: AgentState) -> AgentState:

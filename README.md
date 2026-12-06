@@ -3,7 +3,7 @@
 **한국어** | [English summary](README.en.md)
 
 [![CI](https://github.com/codingiswine/law11/actions/workflows/ci.yml/badge.svg)](https://github.com/codingiswine/law11/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-19-61DAFB.svg)](https://reactjs.org/)
 [![Qdrant](https://img.shields.io/badge/Qdrant-VectorDB-red.svg)](https://qdrant.tech/)
@@ -130,7 +130,7 @@ Law11은 이 도메인에 특화된 RAG 시스템으로, **정확한 조문 번�
         └─ QA 로그 (JSONL)
 ```
 
-> ⚠️ Self-RAG 검증(`self_rag_subgraph.py`: 할루시네이션 판정 → 관련성 판정 → 재시도 최대 2회 → 웹 폴백)은 `/api/ask-multi` 전용 실험 경로이며, 메인 `/api/ask`에는 적용되지 않습니다.
+> ⚠️ Self-RAG 검증(`self_rag_subgraph.py`: 할루시네이션 판정 → 관련성 판정 → 재검색 1회(검색 최대 2회) → 웹 폴백)은 `/api/ask-multi` 전용 실험 경로이며, 메인 `/api/ask`에는 적용되지 않습니다.
 
 ### 서비스 구성 (Docker Compose)
 
@@ -151,7 +151,7 @@ Law11은 이 도메인에 특화된 RAG 시스템으로, **정확한 조문 번�
 | `app/services/embedding_cache.py` | SQLite 기반 임베딩 캐시 (SHA-256 키) |
 | `app/services/rag_grader.py` | 할루시네이션/관련성 판정 함수 (`/api/ask-multi` 전용, 실험적) |
 | `app/services/self_rag_subgraph.py` | LangGraph Self-RAG 서브그래프 (4노드 + 2 conditional edge) — `/api/ask-multi` 전용, 실험적 |
-| `app/services/langgraph_multi_agent.py` | LangGraph StateGraph 멀티 에이전트 (`/api/ask-multi` 전용, 실험적). 팩토리 함수(`_make_tool_node`)로 5개 tool 노드 생성, 그래프는 모듈 로드 시 1회 컴파일 후 싱글턴 재사용 |
+| `app/services/langgraph_multi_agent.py` | LangGraph StateGraph 멀티 에이전트 (`/api/ask-multi` 전용, 실험적). 팩토리 함수(`_make_tool_node`)로 6개 tool 노드 생성(판례·뉴스·블로그·DB·웹·일반), 그래프는 모듈 로드 시 1회 컴파일 후 싱글턴 재사용 |
 | `app/services/rag_service.py` | eval용 Qdrant 검색 래퍼 + `get_embedding_async` re-export |
 | `app/services/law_scheduler.py` | APScheduler — 주간 법령·판례 업데이트 + 일일 chat_history 백업 (job 3개) |
 | `app/services/backup_service.py` | `chat_history` JSON 덤프 (최근 30개 보관, #44) |
@@ -203,11 +203,12 @@ Law11은 이 도메인에 특화된 RAG 시스템으로, **정확한 조문 번�
 ```
 retrieve() → grade_hallucination() → grade_relevance()
                   ↓ HALLUCINATION           ↓ NOT_RELEVANT
-              재시도 (최대 2회)          websearch_fallback()
+              재검색 1회 (검색 최대 2회)   websearch_fallback()
 ```
 
 - **GROUNDED**: 답변의 모든 주장이 조문에서 확인 가능 → 그대로 반환
-- **PARTIAL/HALLUCINATION**: 재시도 또는 웹 검색 fallback
+- **PARTIAL**: GROUNDED와 같이 관련성 판정으로 진행
+- **HALLUCINATION**: 재검색 1회, 그래도 HALLUCINATION이면 웹 검색 fallback
 - **NOT_RELEVANT**: 검색 결과가 질문과 무관 → 웹 검색 fallback
 
 ### 멀티턴 세션
@@ -226,7 +227,7 @@ async def _load_session_context(session_id: str, limit: int = 5) -> str:
 
 ### 답변 품질 점수
 
-응답이 DB에 저장될 때 자동으로 품질 점수를 산출합니다. 법령명 참조(`「...」`)와 조문 번호(`제N조`) 출현 횟수를 기반으로 0–100점을 계산하며, `chat_history.score` 컬럼에 저장됩니다.
+응답이 DB에 저장될 때 자동으로 품질 점수를 산출합니다. 법령명 참조(`「...」`)와 조문 번호(`제N조`) 출현 횟수를 기반으로 35–100점을 계산하며(기본 35점), `chat_history.score` 컬럼에 저장됩니다.
 
 ---
 
@@ -236,21 +237,21 @@ RAGAS 기반 오프라인 평가 + 라우터·검색·할루시네이션·멀티
 
 - **골든셋 30케이스** (`eval/golden_dataset.json`, 13건 오염 교정 후 — #25): 개념형 13 · 기준/설치 10 · 직접 조문 4 · 처벌 3
 - **메트릭**: RAGAS 4종 — Faithfulness · Answer Relevancy · Context Precision · Context Recall (판정기 `JUDGE_MODEL`=`gpt-4o-mini`, 생성기 `LLM_MODEL`과 분리 — #57, ragas 0.1.21) + 검색 Top-k · 라우터 정확도 · 할루시네이션/Citation · 멀티턴 시나리오 13개(mutation test 검증)
-- **회귀 판정** (`python -m eval.harness --compare`): 직전 baseline 대비 **지표별** 판정선 이상 하락 시 exit 1 — answer relevancy 3.2% · context recall 2.2% · context precision 2.0%. 판정선은 상수가 아니라 같은 조건 3회 실측 노이즈의 2배로 **파생**되며(하한 2%), 노이즈 상수를 갱신하면 함께 따라온다. faithfulness는 노이즈가 19.3%(2026-11-04 실측)라 2배가 38.7%가 되어 탐지력이 없으므로 **단일 실행 판정에서 제외**하고 `--repeat`으로만 본다. 판정선이 노이즈 아래로 내려가면 pytest가 막는다 (`eval/gates.py`, `tests/test_eval_gates.py`, 산출 근거 #74)
+- **회귀 판정** (`python -m eval.harness --compare`): 직전 baseline 대비 **지표별** 판정선 이상 하락 시 exit 1 — answer relevancy 3.2% · context recall 6.1% · context precision 2.0%. 판정선은 상수가 아니라 같은 조건 3회 실측 노이즈의 2배로 **파생**되며(하한 2%), 노이즈 상수를 갱신하면 함께 따라온다. faithfulness는 노이즈가 19.3%(2026-11-04 실측)라 2배가 38.7%가 되어 탐지력이 없으므로 **단일 실행 판정에서 제외**하고 `--repeat`으로만 본다. 판정선이 노이즈 아래로 내려가면 pytest가 막는다 (`eval/gates.py`, `tests/test_eval_gates.py`, 산출 근거 #74)
 - **노이즈 먼저 측정** (`--repeat N`): 같은 설정을 N회 돌려 평균·최소·최대·상대범위를 출력한다. 조건이 바뀌면 노이즈도 바뀌므로(v1 2.50% ↔ v3 8.45%) 변경 전후를 비교하기 전에 먼저 실행한다 (#59). `baseline_*.json`의 `per_case_results`에는 케이스별 RAGAS 점수가 함께 남아, 집계가 흔들렸을 때 어느 케이스가 움직였는지 추적할 수 있다 (#77)
 - **판정기 흔들림 확인** (`python -m eval.eval_hallucination --repeat N`): 같은 입력을 N회 판정해 **케이스별 이력**을 낸다 — 매회 지적되는 케이스(조문 대조 대상)와 회차마다 뒤집히는 케이스(판정기 불안정)를 구분한다. 반복성은 신호이지 증거가 아니다. #72에서 GS-024는 3/3 반복된 실제 결함이었고, GS-004는 3/3 반복된 오탐이었다 (#77)
 - **항목별 rubric 채점** (`python -m eval.eval_rubric`, #80): 질문 유형별(처벌·직접 조문·기준/설치·개념형) rubric을 정의하고 항목마다 **독립 판정**한다(structured output). 산출물은 평균이 아니라 **어느 항목이 깎였는지**다 — RAGAS 점수 하나와 할루시네이션 판정 한 축은 "무엇이 부족한지"를 말해주지 못한다. 실제로 #72의 결함(처벌 분기 조건 소실)은 사람이 답변을 읽어서 찾았다. 조문이 규정하지 않는 항목은 `해당없음`으로 빼며 0점으로 세지 않는다
 - **지적 문장 기계 대조** (#78): 판정기가 지적한 문장이 제공 조문의 복사인지 코드로 대조해(`claim_evidence`) 오탐을 기각하고, 판정기 원본 수치와 **나란히** 출력한다. 판정기가 반복해서 틀리는 일은 하나 — 긴 조문 안에서 어구를 찾는 것이다. 기각 조건은 길이·일치율에 더해 **숫자 전수 일치**와 **조문에 없는 부정 표현 부재**를 요구한다(조문을 복사하고 수치만 바꾼 답변을 기각하지 않기 위해). 탐지력은 조작 답변 4종(`eval/judge_negative_controls.json` — `--result`로 돌린다)으로 확인한다
 
-대표 수치 (검색 · RAGAS · 할루시네이션은 2026-11-04 재동기화 코퍼스 재측정 — #71·#72, 나머지는 2026-09-19 재검증):
+대표 수치 (검색 · RAGAS · 할루시네이션은 2026-11-17 코퍼스 재측정 — #105, 나머지는 2026-09-19 재검증):
 
 | 지표 | 값 |
 |---|---|
-| 검색 Top-3 recall (벡터 단독) | 93.3% (Top-1 70.0%, Top-5·10 100%) — 재동기화 전 96.7% (Top-1 76.7%) |
-| RAGAS F / AR / CP / CR | 0.669~0.814 / 0.606~0.616 / 0.993~0.996 / 0.918~0.929 — 같은 조건 3회 범위 (#72) |
-| 할루시네이션 | 조문 대조 후 GROUNDED 27~28/28 · HALLUCINATION 0 — 판정기 원본 26/28, 3회 동일 (`hallucination_report.json`, #78) |
+| 검색 Top-3 recall (벡터 단독) | 93.3% (Top-1 73.3%, Top-5·10 100%) — 재동기화 전 96.7% (Top-1 76.7%) |
+| RAGAS F / AR / CP / CR | 0.740~0.773 / 0.606~0.614 / 0.994~0.996 / 0.935~0.964 — 같은 조건 3회 범위 (#105) |
+| 할루시네이션 | 조문 대조 후 GROUNDED 28/28 · HALLUCINATION 0 — 판정기 원본 23/28, 3회 동일 (`hallucination_report.json`, #78·#105; 1건은 별표 원문 수동 대조) |
 | 라우터 정확도 | 46/46 (키워드·LLM 동일, #92에서 3건 추가) |
-| 멀티턴 회귀 | 5/5 |
+| 멀티턴 회귀 | 시나리오 13개 |
 | 부하 (2026-07-15) | 20명 동시 무실패, Total p50 11.2s |
 
 2026-09-19 재검증: pytest 68 · 라우터 43/43 · Top-3 recall 96.7% · 할루시네이션 0/30 · 멀티턴 5/5 · RAGAS 회귀 없음 — 전 항목 일치. (이후 #51에서 버전 동기화 2개, #56에서 구간 계측 2개, #60에서 changelog 건수 대조 1개, #61에서 검색 계층 판단 11개가 추가되어 84개, 이후 #63~#72에서 11개가 더 추가되어 95개, #74에서 판정선 가드 24개가 더 추가되어 119개, #75에서 영문 README 서술 대조 1개가 더 추가되어 120개, #76에서 CHANGELOG 기준 버전 대조 1개, #77에서 반복 판정 집계 3개, #78에서 지적 문장 기계 대조 9개·Citation 검증 4개·대조군 리포트 분리 1개, #79에서 스코프 경계 게이트 47개, #80에서 rubric 집계 규칙 13개, #81에서 세션 목록 범위 3개, #82에서 인용 출처 1개, #83에서 오류 청크 비노출 2개, #84에서 news/blog 울타리 4개, #85에서 turn_index 짝 1개, #86에서 갱신 단일 실행 2개, #87에서 루프 비차단 2개, #88에서 단일 클라이언트 규칙 2개, #89에서 실험 경로 배선 4개, #90에서 운영 위생 5개, #91에서 대시보드 XSS 1개, #92에서 라우터 뉴스 키워드 6개, #93에서 정의 조문 매핑·결론 규칙 2개, #94에서 웹 폴백 범위 표시 2개, #95에서 우선 법령 목록·위임 규칙 2개, #96에서 후속 질문 검색어 4개, #97에서 시행 예정 표시 3개, #98에서 미확인 웹 폴백 4개, #99에서 벌칙 조문 조회 5개, #100에서 용어 매핑 1개, #101에서 우선 법령 그룹 1개, #102에서 법령 계열 검색 1개, #103에서 법령 표기 파싱 5개, #104에서 별표 8개, #106에서 주변 법령·임베딩 한도 5개, #107에서 적용 대상 확인 3개, #108에서 판례 필터·웹 폴백 근거 4개가 더 추가되어 현재 281개)
