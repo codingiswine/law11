@@ -43,7 +43,7 @@ curl -X POST -H "X-Admin-Key: $ADMIN_API_KEY" http://localhost:8000/api/admin/ba
 
 | 메트릭 | 설명 |
 |---|---|
-| `law11_requests_total` | 엔드포인트·agent별 요청 수 |
+| `law11_requests_total` | 엔드포인트·agent·status별 요청 수. `/ask`(#109)의 status는 `success`·`error`·`cancelled`(생성 중지) |
 | `law11_response_time_seconds` | 응답 시간 히스토그램 |
 | `law11_tokens_used_total` | 모델별 토큰 사용량 |
 | `law11_errors_total` | 에러 유형별 카운터 |

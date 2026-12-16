@@ -184,6 +184,27 @@ async def run_tool(plan) -> AsyncGenerator[ToolChunk, None]:
         return
 
 
+async def _with_metrics(chunks, endpoint: str, agent: str, routing_sec: float):
+    """청크를 그대로 흘려보내며 끝난 뒤 메트릭을 1회 기록한다 (#109).
+
+    도구 실패는 예외가 아니라 error 청크로 오므로(run_tool) 청크를 보고 판정한다.
+    사용자가 생성을 중지하면 끝까지 돌지 못하므로 cancelled로 남는다.
+    """
+    t0 = time.perf_counter()
+    status, failed = "cancelled", False
+    try:
+        async for chunk in chunks:
+            failed = failed or chunk.type == "error"
+            yield chunk
+        status = "error" if failed else "success"
+    finally:
+        metrics_collector.record_agent_usage(agent)
+        metrics_collector.record_response_time(endpoint, agent, routing_sec + time.perf_counter() - t0)
+        metrics_collector.record_request(endpoint, agent, status)
+        if failed:
+            metrics_collector.record_error(endpoint, "ToolError")
+
+
 # ─────────────────────────────
 # 🚀 FastAPI 엔드포인트 (완전 async)
 # ─────────────────────────────
@@ -231,7 +252,7 @@ async def ask_law11(request: Request, body: QueryRequest):
             meta_payload: Optional[dict] = None
             first_token_sec: Optional[float] = None
 
-            async for chunk in run_tool(plan):
+            async for chunk in _with_metrics(run_tool(plan), "/ask", plan.tool, routing_sec):
                 # meta 청크는 로깅 전용 — SSE 클라이언트에 전달하지 않음
                 if chunk.type == "meta":
                     meta_payload = chunk.payload
@@ -302,6 +323,8 @@ async def ask_law11(request: Request, body: QueryRequest):
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
     except Exception as e:
+        metrics_collector.record_request("/ask", "unknown", "error")
+        metrics_collector.record_error("/ask", type(e).__name__)
         raise _internal_error(e, "백엔드 에러")
 
 

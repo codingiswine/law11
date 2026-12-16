@@ -119,3 +119,12 @@ def test_embedding_input_is_cut_only_when_over_the_token_limit():
     assert _fit_embedding_input(short) == short
     long = "가나다라 " * 5000
     assert len(enc.encode(_fit_embedding_input(long))) <= EMBED_MAX_TOKENS
+
+
+def test_답변_프롬프트가_별표가_없다고_말하지_않는다():
+    """#104에서 별표를 수집한 뒤에도 프롬프트 두 곳이 "별표는 이 DB에 없다"고 지시하고 있었다 (#109)."""
+    import inspect
+    from app.tools import law_rag_tool
+    src = inspect.getsource(law_rag_tool.run)
+    assert "별표는 이 DB에 없다" not in src
+    assert src.count("그 규정이 아래에 함께 제공됐으면 그 수치를 인용한다") == 2

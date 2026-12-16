@@ -2,7 +2,7 @@ import { articleLabel } from "../utils/article";
 import React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { LawReference, LawSource } from "../types";
+import type { LawReference, LawSource, Reference } from "../types";
 
 interface ChatMessageProps {
   role: string;
@@ -11,6 +11,7 @@ interface ChatMessageProps {
   feedback?: 1 | -1 | null;
   onFeedback?: (messageId: number, value: 1 | -1) => void;
   sources?: LawSource[];
+  references?: Reference[];
   onLawClick?: (ref: LawReference) => void;
   originalQuestion?: string;
   onViewCaseLaw?: (question: string) => void;
@@ -25,7 +26,7 @@ interface LinkProps {
   children?: React.ReactNode;
 }
 
-const ChatMessage: React.FC<ChatMessageProps> = ({ role, content, messageId, feedback, onFeedback, sources, onLawClick, originalQuestion, onViewCaseLaw }) => {
+const ChatMessage: React.FC<ChatMessageProps> = ({ role, content, messageId, feedback, onFeedback, sources, references, onLawClick, originalQuestion, onViewCaseLaw }) => {
   const isUser = role === "user";
 
   if (isUser) {
@@ -140,6 +141,22 @@ const ChatMessage: React.FC<ChatMessageProps> = ({ role, content, messageId, fee
                   </span>
                 )}
               </button>
+            );
+          })}
+        </div>
+      )}
+
+      {references && references.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-gray-400">참고 자료:</span>
+          {references.map((ref, i) => {
+            const chip = "max-w-full truncate rounded-xl border border-gray-300 bg-gray-50 px-2.5 py-0.5 text-gray-700";
+            return ref.url ? (
+              <a key={i} href={ref.url} target="_blank" rel="noopener noreferrer" className={`${chip} hover:underline`}>
+                {ref.label}
+              </a>
+            ) : (
+              <span key={i} className={chip}>{ref.label}</span>
             );
           })}
         </div>

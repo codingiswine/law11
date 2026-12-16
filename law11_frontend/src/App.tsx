@@ -4,7 +4,7 @@ import SearchBar from "./components/SearchBar";
 import ChatWindow from "./components/ChatWindow";
 import LawSidePanel from "./components/LawSidePanel";
 import { getSession, rememberSession, submitFeedback } from "./services/api";
-import type { Message, LawReference, LawSource } from "./types";
+import type { Message, LawReference, LawSource, Reference } from "./types";
 
 function App() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -46,9 +46,9 @@ function App() {
     }
   }, []);
 
-  const handleStreamComplete = useCallback((answer: string, messageId?: number, sources?: LawSource[]) => {
+  const handleStreamComplete = useCallback((answer: string, messageId?: number, sources?: LawSource[], references?: Reference[]) => {
     if (answer.trim()) {
-      setMessages(prev => [...prev, { role: "assistant", content: answer, messageId, sources: sources ?? [] }]);
+      setMessages(prev => [...prev, { role: "assistant", content: answer, messageId, sources: sources ?? [], references: references ?? [] }]);
     }
     setActiveQuestion(null);
     setHistoryVersion(v => v + 1); // 새로 저장된 대화가 사이드바 목록에 바로 반영되도록

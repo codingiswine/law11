@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import ChatMessage from "./ChatMessage";
-import type { Message, LawReference, LawSource } from "../types";
+import { parseReferences } from "../utils/references";
+import type { Message, LawReference, LawSource, Reference } from "../types";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -37,7 +38,7 @@ interface ChatWindowProps {
   activeQuestion: string | null;
   sessionId: string;
   onStreamStart?: () => void;
-  onStreamComplete?: (answer: string, messageId?: number, sources?: LawSource[]) => void;
+  onStreamComplete?: (answer: string, messageId?: number, sources?: LawSource[], references?: Reference[]) => void;
   onStreamError?: (message: string) => void;
   onFeedback?: (messageId: number, value: 1 | -1) => void;
   onLawClick?: (ref: LawReference) => void;
@@ -95,6 +96,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
     let latestAnswer = "";
     let latestMessageId: number | undefined = undefined;
     let latestSources: LawSource[] = [];
+    let latestReferences: Reference[] = [];
 
     // ✅ 질문 하나당 리빌 interval을 단 하나만 생성 — 완료 콜백도 같은 클로저에서
     // 발화하므로, 새 질문이 시작되면 cleanup에서 함께 취소되어 이전 질문의
@@ -110,7 +112,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
       } else if (networkDone && !completed) {
         completed = true;
         clearInterval(revealTimer);
-        streamCompleteRef.current?.(latestAnswer, latestMessageId, latestSources);
+        streamCompleteRef.current?.(latestAnswer, latestMessageId, latestSources, latestReferences);
       }
     }, 15);
 
@@ -207,6 +209,8 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
             const retrieved = data.payload?.retrieved_laws;
             if (Array.isArray(retrieved)) {
               latestSources = retrieved;
+            } else {
+              latestReferences = parseReferences(data.payload);
             }
             break;
           }
@@ -288,7 +292,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
       // 리빌은 끊겨도 되지만 이미 받은 답변은 반드시 저장되어야 하므로 즉시 flush.
       if (networkDone && !completed) {
         completed = true;
-        streamCompleteRef.current?.(latestAnswer, latestMessageId, latestSources);
+        streamCompleteRef.current?.(latestAnswer, latestMessageId, latestSources, latestReferences);
       }
       if (reader) {
         reader.cancel().catch(() => undefined);
@@ -317,6 +321,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
           feedback={msg.feedback}
           onFeedback={onFeedback}
           sources={msg.sources}
+          references={msg.references}
           onLawClick={onLawClick}
           originalQuestion={idx > 0 ? messages[idx - 1]?.content : undefined}
           onViewCaseLaw={onViewCaseLaw}

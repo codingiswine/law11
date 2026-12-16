@@ -5,12 +5,19 @@ export interface LawSource {
   rank: number;
 }
 
+/** 법령이 아닌 출처(판례·뉴스·블로그·웹). url이 없으면 링크 없이 표시한다. */
+export interface Reference {
+  label: string;
+  url?: string;
+}
+
 export interface Message {
   role: string;
   content: string;
   messageId?: number;
   feedback?: 1 | -1 | null;
   sources?: LawSource[];
+  references?: Reference[];
 }
 
 export interface LawReference {
